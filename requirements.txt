@@ -1,0 +1,7 @@
+fastapi>=0.110
+uvicorn>=0.23
+mutagen>=1.47
+ytmusicapi>=1.7
+yt-dlp>=2024.4.1
+spotapi>=1.2
+requests>=2.31

@@ -1,0 +1,33 @@
+# === Данные и артефакты (генерятся приложением) ===
+music/
+tracks_all.json
+jobs.json
+queries_*.txt
+errors_all.log
+cookies.txt
+
+# === Машинно-зависимый конфиг и список ссылок (примеры: *.example.*) ===
+config.json
+playlists.txt
+
+# === Одноразовые миграции (отработали) ===
+restructure.py
+strip_album.py
+
+# === Портативный кит / архивы ===
+friend-kit/
+*.zip
+
+# === Python ===
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# === Логи / бэкапы / ОС / редакторы ===
+*.log
+*.bak
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/

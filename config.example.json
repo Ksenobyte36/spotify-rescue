@@ -1,0 +1,8 @@
+{
+  "music_dir": "music",
+  "workers": 4,
+  "limit": 0,
+  "cookies": "",
+  "ffmpeg": "",
+  "deno": ""
+}

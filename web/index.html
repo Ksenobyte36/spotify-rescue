@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spotify Rescue</title>
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --line:#2c313a; --txt:#d7dbe0; --dim:#8a919c;
+          --ok:#4caf7d; --err:#e05c5c; --warn:#e0a94f; --acc:#5c8fe0; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt);
+         font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding:14px 20px 10px; border-bottom:1px solid var(--line);
+           position:sticky; top:0; background:var(--bg); z-index:5; }
+  .hrow { display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; }
+  #statusline { color:var(--dim); font-size:13px; }
+  .jobbadge { padding:2px 10px; border-radius:10px; font-size:12px; background:var(--line); }
+  .jobbadge.running { background:#2a4a35; color:var(--ok); }
+  .jobbadge.interrupted { background:#4a3d2a; color:var(--warn); }
+  .jobbadge.error { background:#4a2a2a; color:var(--err); }
+  .jobbadge.done { background:#26364a; color:var(--acc); }
+  #strip { display:none; margin-top:10px; }
+  #strip .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
+  #pfill { height:100%; width:0%; background:var(--acc); transition:width .3s; }
+  #striptext { display:flex; gap:14px; font:12px monospace; color:var(--dim);
+               margin-top:4px; flex-wrap:wrap; align-items:baseline; }
+  #curtrack { color:var(--txt); overflow:hidden; text-overflow:ellipsis;
+              white-space:nowrap; max-width:55%; }
+  main { display:grid; gap:16px; padding:16px 20px; max-width:1150px; }
+  .step { background:var(--panel); border:1px solid var(--line); border-radius:8px;
+          padding:14px 16px; }
+  .step h2 { font-size:15px; margin:0 0 10px; display:flex; gap:8px;
+             align-items:center; cursor:pointer; }
+  .step h2 .num { background:var(--line); border-radius:50%; width:22px; height:22px;
+                  display:inline-flex; align-items:center; justify-content:center;
+                  font-size:12px; flex:none; }
+  .step.current { border-color:var(--acc); }
+  .badge { font-size:11px; padding:1px 8px; border-radius:8px; background:var(--line);
+           color:var(--dim); }
+  .badge.ok { background:#2a4a35; color:var(--ok); }
+  .badge.err { background:#4a2a2a; color:var(--err); }
+  .badge.warn { background:#4a3d2a; color:var(--warn); }
+  textarea, input[type=text], input[type=number] {
+    background:#15171b; color:var(--txt); border:1px solid var(--line);
+    border-radius:5px; padding:7px 9px; font:13px monospace; width:100%; }
+  textarea { min-height:84px; resize:vertical; }
+  button { background:#262b34; color:var(--txt); border:1px solid var(--line);
+           border-radius:5px; padding:7px 14px; cursor:pointer; font-size:13px; }
+  button:hover { border-color:var(--acc); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:#2a4a70; border-color:#35608f; }
+  button.danger { background:#5a2f2f; border-color:#7a3d3d; }
+  button.mini { padding:3px 9px; font-size:12px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  .row label { color:var(--dim); font-size:12px; }
+  .row input[type=number] { width:70px; }
+  .row input[type=text] { width:auto; }
+  .hint { color:var(--dim); font-size:12.5px; margin:6px 0; }
+  .warnbox { background:#33291a; border:1px solid #57452a; border-radius:6px;
+             padding:8px 12px; font-size:13px; margin:8px 0; color:#e8c98a; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr));
+           gap:8px; margin:10px 0; }
+  .card { background:#181b20; border:1px solid var(--line); border-radius:6px;
+          padding:8px 10px; font-size:13px; display:flex; gap:8px; align-items:flex-start; }
+  .card input[type=checkbox] { margin-top:3px; }
+  .card .cbody { flex:1; min-width:0; }
+  .card b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .card .cmeta { color:var(--dim); font-size:12px; display:flex;
+                 justify-content:space-between; gap:8px; }
+  .card .cbar { height:4px; background:var(--line); border-radius:2px;
+                margin-top:5px; overflow:hidden; }
+  .card .cbar i { display:block; height:100%; background:var(--ok); }
+  .card.incomplete { border-color:#57452a; }
+  #log, #errlog, #misslist { background:#101216; border:1px solid var(--line);
+    border-radius:6px; padding:10px; font:12px/1.5 monospace;
+    white-space:pre-wrap; word-break:break-all; }
+  #log { height:220px; overflow-y:auto; }
+  #errlog { height:180px; overflow-y:auto; display:none; margin-top:8px; }
+  #misslist { height:140px; overflow-y:auto; display:none; margin-top:8px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr));
+          gap:8px; margin:10px 0; }
+  .stat { background:#181b20; border:1px solid var(--line); border-radius:6px;
+          padding:8px 10px; }
+  .stat b { display:block; font-size:18px; }
+  .stat span { color:var(--dim); font-size:11.5px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+  .chip { background:#181b20; border:1px solid var(--line); border-radius:12px;
+          padding:2px 10px; font-size:12px; color:var(--dim); }
+  .probe { font-size:13px; margin-left:6px; }
+  #cookiezone { display:flex; gap:8px; align-items:center; flex:1; min-width:300px; }
+  #cookiezone input { flex:1; }
+  #cookiezone.drag { outline:2px dashed var(--acc); outline-offset:2px; border-radius:5px; }
+  .filters { margin-left:auto; display:flex; gap:8px; align-items:center;
+             color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <h1>Spotify Rescue</h1>
+    <div id="statusline">загрузка…</div>
+    <span id="jobbadge" class="jobbadge" style="display:none"></span>
+  </div>
+  <div id="strip">
+    <div class="bar"><div id="pfill"></div></div>
+    <div id="striptext">
+      <span id="pcnt"></span>
+      <span id="pct"></span>
+      <span id="elapsed"></span>
+      <span id="curtrack"></span>
+    </div>
+  </div>
+</header>
+<main>
+
+  <!-- ШАГ 1 -->
+  <section class="step" id="step1">
+    <h2 onclick="scrollTo2('step1')"><span class="num">1</span> Настройка и извлечение
+        <span id="b1" class="badge">—</span></h2>
+    <div class="row">
+      <label>ffmpeg <span id="ffbadge" class="badge">—</span></label>
+      <label>deno <span id="denobadge" class="badge">—</span></label>
+      <label>music_dir: <code id="musicdir">—</code></label>
+    </div>
+    <div class="warnbox">⚠ Для извлечения нужен <b>не-RU IP</b> (VPN): web-player
+      credentials spotapi добываются с open.spotify.com. Дальше Spotify не нужен.
+      Свой developer-ключ не нужен.</div>
+    <textarea id="urls" placeholder="https://open.spotify.com/playlist/... (по одной в строке)"></textarea>
+    <div class="row">
+      <span id="urlcount" class="hint"></span>
+      <button onclick="probeSpotify()" title="Открывает open.spotify.com и ищет маркер appServerConfig: есть = web-player credentials добываются, IP годен для извлечения. Нет = RU-блок, нужен не-RU VPN.">Проверить доступность Spotify</button>
+      <span id="probespot" class="probe"></span>
+      <button class="primary" id="btnExtract" onclick="doExtract()">Извлечь</button>
+    </div>
+    <div class="hint">Извлечение сливается с существующим tracks_all.json: тот же
+      плейлист → обновление на месте, новый → следующий свободный индекс.</div>
+  </section>
+
+  <!-- ШАГ 2 -->
+  <section class="step" id="step2">
+    <h2 onclick="scrollTo2('step2')"><span class="num">2</span> Загрузка MP3
+        <span id="b2" class="badge">—</span></h2>
+    <div class="row">
+      <button class="mini" onclick="selectAll(true)">все</button>
+      <button class="mini" onclick="selectAll(false)">ничего</button>
+      <span id="selpreview" class="hint"></span>
+    </div>
+    <div class="cards" id="plcards"></div>
+    <div class="warnbox">⚠ Для загрузки переключи VPN под <b>YouTube</b>: residential
+      или WARP (не датацентровый — бот-чек). Или cookies: имя браузера (firefox —
+      самый надёжный авто-путь) или cookies.txt.</div>
+    <div class="row">
+      <label title="Параллельных загрузок. 4 — разумный дефолт; 6–8 если IP не рвёт соединение. Больше — чаще бот-чек и троттлинг YouTube.">workers
+        <input type="number" id="inWorkers" min="1" max="16"></label>
+      <label title="Максимум треков за прогон. 0 = все. Для теста: 5 — скачает только первые 5.">limit
+        <input type="number" id="inLimit" min="0"></label>
+      <div id="cookiezone">
+        <input type="text" id="inCookies" placeholder="cookies.txt путь или firefox/chrome/edge">
+        <button class="mini" onclick="pickCookie()">файл…</button>
+        <button class="mini" onclick="quickFirefox()">firefox</button>
+      </div>
+      <input type="file" id="cookiefile" accept=".txt" style="display:none">
+      <button onclick="saveSettings()">Сохранить</button>
+      <button onclick="probeYoutube()">Проверить YouTube</button>
+      <span id="probeyt" class="probe"></span>
+    </div>
+    <div class="row">
+      <button class="primary" id="btnDownload" onclick="doDownload()">Скачать</button>
+      <button class="danger" id="btnStop" onclick="doStop()" style="display:none">Стоп</button>
+      <span id="counters" style="font-family:monospace;font-size:13px"></span>
+    </div>
+    <div class="row">
+      <span class="hint" style="margin:0">лог</span>
+      <label class="filters" title="Показывать в логе каждый трек ([skip]/[downloading]/[ok]/[err]). Выключено — только прогресс и статусы (иначе 2700+ строк топят полезное)."><input type="checkbox" id="showTracks"> треки</label>
+    </div>
+    <div id="log"></div>
+  </section>
+
+  <!-- ШАГ 3 -->
+  <section class="step" id="step3">
+    <h2 onclick="scrollTo2('step3')"><span class="num">3</span> Сводка
+        <span id="b3" class="badge">—</span></h2>
+    <div class="grid" id="sumgrid"></div>
+    <div class="chips" id="m3uchips"></div>
+    <div class="row">
+      <button id="btnRetry" onclick="doRetry()">Добрать недостающее</button>
+      <button onclick="doRebuild()">Пересобрать m3u</button>
+      <button onclick="toggleMiss()">Missing</button>
+      <button onclick="toggleErr()">Ошибки</button>
+      <span id="sumnote" class="hint"></span>
+    </div>
+    <div id="misslist"></div>
+    <div id="errlog"></div>
+  </section>
+
+</main>
+<script>
+let S = null, es = null, lastSeq = 0, logs = [], selected = null, seenEver = new Set(),
+    jobStarted = null, timer = null, urlTouched = false, liveDelta = {};
+
+const $ = id => document.getElementById(id);
+async function api(path, opts) { const r = await fetch(path, opts); return r.json(); }
+function badge(el, txt, cls) { el.textContent = txt; el.className = 'badge ' + (cls || ''); }
+function scrollTo2(id) { $(id).scrollIntoView({behavior:'smooth'}); }
+function fmt(n) { return (n || 0).toLocaleString('ru-RU'); }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+                                  .replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ---------- state ----------
+
+async function refresh() {
+  S = await api('/api/state');
+  liveDelta = {};  // state — источник истины, живые дельты обнуляются
+  renderHeader(); renderStep1(); renderStep2(); renderStep3();
+}
+
+function renderHeader() {
+  const c = S.config, ex = S.extraction, dl = S.download;
+  $('statusline').textContent =
+    `ffmpeg ${c.ffmpeg_ok ? '✓' : '✗'} · deno ${c.deno_ok ? '✓' : '✗'} · ` +
+    `плейлистов: ${ex.playlists.length} · music: ${fmt(dl.files)} mp3 (${dl.gb} GB), ` +
+    `${dl.m3u.length} m3u`;
+  const j = dl.job, jb = $('jobbadge');
+  if (j) {
+    jb.style.display = '';
+    jb.textContent = `${j.kind}: ${j.status}${j.stop_requested ? ' (стоп)' : ''}`;
+    jb.className = 'jobbadge ' + (j.status || '');
+  } else jb.style.display = 'none';
+  $('strip').style.display = j ? '' : 'none';
+  if (j && j.status === 'running') { jobStarted = j.started_at; startTimer(); }
+  else stopTimer();
+  if (j && j.stats && j.stats.n !== undefined) renderProgress(j.stats);
+  else if (j && j.status === 'running') {
+    // extract-джоба не шлёт progress с n — не оставляем старые download-цифры
+    $('pcnt').textContent = j.kind === 'extract' ? 'извлечение плейлистов…' : '';
+    $('pct').textContent = '';
+    $('counters').textContent = '';
+    $('pfill').style.width = '0%';
+  }
+  else if (j && j.kind === 'extract' && j.stats && j.stats.total !== undefined) {
+    $('pcnt').textContent = `${fmt(j.stats.total)} треков · ${j.stats.playlists} плейлистов`;
+    $('pct').textContent = '';
+    $('counters').textContent = '';
+  }
+}
+
+function renderProgress(st) {
+  const total = S.summary ? S.summary.rows : 0;
+  const n = st.n || 0;
+  const txt = `[${fmt(n)}/${fmt(total)}] ok=${st.ok} skip=${st.skip} err=${st.err}` +
+              (st.stopped ? ` stopped=${st.stopped}` : '');
+  $('pcnt').textContent = txt;
+  $('counters').textContent = txt;
+  $('pct').textContent = total ? Math.round(n / total * 100) + '%' : '';
+  $('pfill').style.width = (total ? n / total * 100 : 0) + '%';
+}
+
+function startTimer() {
+  if (timer) return;
+  timer = setInterval(() => {
+    if (!jobStarted) return;
+    const s = Math.floor(Date.now() / 1000 - jobStarted);
+    $('elapsed').textContent =
+      `⏱ ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }, 1000);
+}
+function stopTimer() { clearInterval(timer); timer = null; $('elapsed').textContent = ''; }
+
+function renderStep1() {
+  const ex = S.extraction;
+  badge($('b1'), ex.done ? `✓ ${ex.playlists.length} плейлистов` : 'нужно',
+        ex.done ? 'ok' : '');
+  $('ffbadge').textContent = S.config.ffmpeg_ok ? 'ok' : 'нет';
+  $('ffbadge').className = 'badge ' + (S.config.ffmpeg_ok ? 'ok' : 'err');
+  $('denobadge').textContent = S.config.deno_ok ? 'ok' : 'нет';
+  $('denobadge').className = 'badge ' + (S.config.deno_ok ? 'ok' : 'err');
+  $('musicdir').textContent = S.config.music_dir;
+  if (!urlTouched && !$('urls').value) $('urls').value = ex.playlists_txt.join('\n');
+  updateUrlCount();
+  $('step1').classList.toggle('current', !ex.done);
+  $('btnExtract').disabled = S.download.job && S.download.job.status === 'running';
+}
+
+function updateUrlCount() {
+  const n = $('urls').value.split('\n').map(s => s.trim()).filter(Boolean).length;
+  $('urlcount').textContent = n ? `${n} ссылок` : '';
+}
+
+function renderStep2() {
+  const ex = S.extraction, dl = S.download, sm = S.summary;
+  badge($('b2'), dl.files ? `${fmt(dl.files)} файлов` : '—', dl.files ? 'ok' : '');
+  // selection: новые плейлисты по умолчанию выбраны, снятые — уважаем
+  const names = ex.playlists.map(p => p.name);
+  if (!selected) { selected = new Set(names); seenEver = new Set(names); }
+  else {
+    const known = new Set(names);
+    for (const n of [...selected]) if (!known.has(n)) selected.delete(n);
+    for (const n of names) if (!seenEver.has(n)) { selected.add(n); seenEver.add(n); }
+  }
+  $('plcards').innerHTML = ex.playlists.map(p => {
+    const pct = p.unique ? Math.round(p.present / p.unique * 100) : 0;
+    const inc = p.present < p.unique;
+    return `<div class="card${inc ? ' incomplete' : ''}">
+      <input type="checkbox" data-pl="${esc(p.name)}" ${selected.has(p.name) ? 'checked' : ''}>
+      <div class="cbody">
+        <b title="${esc(p.name)}">${esc(p.name)}</b>
+        <div class="cmeta"><span>${fmt(p.present)}/${fmt(p.unique)} на диске</span><span>${pct}%</span></div>
+        <div class="cbar"><i style="width:${pct}%"></i></div>
+      </div></div>`;
+  }).join('');
+  $('plcards').querySelectorAll('input[type=checkbox]').forEach(cb => {
+    cb.onchange = () => {
+      if (cb.checked) selected.add(cb.dataset.pl); else selected.delete(cb.dataset.pl);
+      updateSelPreview();
+    };
+  });
+  updateSelPreview();
+  $('inWorkers').value = S.config.workers;
+  $('inLimit').value = S.config.limit || '';
+  $('inCookies').value = S.config.cookies || '';
+  const running = dl.job && dl.job.status === 'running';
+  $('btnDownload').disabled = running || !ex.playlists.length;
+  $('btnStop').style.display = running ? '' : 'none';
+  if (dl.job && dl.job.stats && dl.job.stats.n !== undefined) renderProgress(dl.job.stats);
+  $('step2').classList.toggle('current', ex.done && (!sm || sm.missing > 0));
+}
+
+function updateCardsLive() {
+  if (!S) return;
+  const cards = $('plcards').querySelectorAll('.card');
+  S.extraction.playlists.forEach((p, i) => {
+    const card = cards[i];
+    if (!card) return;
+    const extra = Math.min(liveDelta[p.name] || 0,
+                           Math.max(0, p.unique - p.present));
+    const present = p.present + extra;
+    const pct = p.unique ? Math.round(present / p.unique * 100) : 0;
+    const spans = card.querySelectorAll('.cmeta span');
+    spans[0].textContent = `${fmt(present)}/${fmt(p.unique)} на диске`;
+    spans[1].textContent = pct + '%';
+    card.querySelector('.cbar i').style.width = pct + '%';
+    card.classList.toggle('incomplete', present < p.unique);
+  });
+}
+
+function updateSelPreview() {
+  const tracks = S.extraction.playlists.filter(p => selected.has(p.name))
+                       .reduce((a, p) => a + p.tracks, 0);
+  $('selpreview').textContent = selected.size
+    ? `выбрано ${selected.size} плейлистов (~${fmt(tracks)} треков)` : '';
+}
+
+function selectAll(on) {
+  selected = on ? new Set(S.extraction.playlists.map(p => p.name)) : new Set();
+  renderStep2();
+}
+
+function renderStep3() {
+  const sm = S.summary, dl = S.download;
+  badge($('b3'), sm ? (sm.missing ? `missing ${fmt(sm.missing)}` : '✓ всё на месте') : '—',
+        sm ? (sm.missing ? 'warn' : 'ok') : '');
+  if (sm) {
+    const cells = [['Плейлистов', sm.playlists], ['Строк', sm.rows],
+                   ['Уникальных', sm.unique], ['Дублей схлопнуто', sm.dupes],
+                   ['На диске', sm.present], ['Missing', sm.missing],
+                   ['m3u', sm.m3u.length], ['Размер', sm.gb + ' GB']];
+    $('sumgrid').innerHTML = cells.map(([k, v]) =>
+      `<div class="stat"><b>${typeof v === 'number' ? fmt(v) : v}</b><span>${k}</span></div>`).join('');
+    $('sumnote').textContent = sm.missing
+      ? `не хватает ${fmt(sm.missing)} — «Добрать» или «Скачать» (skip-if-exists)`
+      : 'всё на месте · m3u импортируются плеером';
+    $('misslist').textContent = S.missing_preview.length
+      ? S.missing_preview.map(m => `${m.playlist} | ${m.query}`).join('\n')
+      : '(missing нет)';
+  }
+  $('m3uchips').innerHTML = dl.m3u
+    .map(m => `<span class="chip">${esc(m.replace(/\.m3u$/, ''))}</span>`).join('');
+  const running = dl.job && dl.job.status === 'running';
+  $('btnRetry').disabled = running || !sm || !sm.missing;
+  $('step3').classList.toggle('current',
+    S.extraction.done && dl.files && sm && !sm.missing);
+}
+
+// ---------- SSE ----------
+
+function connectES() {
+  if (es) es.close();
+  lastSeq = 0;
+  es = new EventSource('/api/events?last=0');
+  es.onmessage = e => {
+    const ev = JSON.parse(e.data);
+    lastSeq = ev.seq;
+    logEvent(ev);
+    if (ev.type === 'progress') renderProgress(ev);
+    else if (ev.type === 'track') {
+      const st = ev.state || ev.outcome;
+      $('curtrack').textContent = `[${st}] ${ev.playlist} | ${ev.query}`;
+      if (st === 'ok') {
+        liveDelta[ev.playlist] = (liveDelta[ev.playlist] || 0) + 1;
+        updateCardsLive();
+      }
+    }
+    else if (ev.type === 'job_finished') setTimeout(refresh, 400);
+  };
+  es.addEventListener('end', () => { es.close(); es = null; refresh(); });
+}
+
+function logEvent(ev) {
+  if (ev.type === 'track' && !$('showTracks').checked) return;
+  let s = '';
+  switch (ev.type) {
+    case 'playlist_start': s = `== ${ev.playlist}: ${ev.tracks} tracks`; break;
+    case 'pl_start': s = `→ [${String(ev.i).padStart(2, '0')}] ${ev.url}`; break;
+    case 'pl_done': s = `${String(ev.i).padStart(2, '0')} ${ev.name}: ${ev.rows} → ${ev.uniq}`; break;
+    case 'pl_fail': s = `${String(ev.i).padStart(2, '0')} FAILED: ${ev.error}`; break;
+    case 'progress': s = `[${ev.n}] ok=${ev.ok} skip=${ev.skip} err=${ev.err}` +
+                        (ev.stopped ? ` stopped=${ev.stopped}` : ''); break;
+    case 'track': s = `[${ev.state || ev.outcome}] ${ev.playlist} | ${ev.query}` +
+                     (ev.outcome ? ` -> ${ev.outcome}` : ''); break;
+    case 'missing': s = `missing: ${ev.count}`; break;
+    case 'still_missing': s = `STILL MISSING: ${ev.playlist} | ${ev.query}`; break;
+    case 'done':
+      if (ev.ok !== undefined) {
+        s = `DONE: ok=${ev.ok} skip=${ev.skip} err=${ev.err}` +
+            (ev.stopped ? ` stopped=${ev.stopped}` : '') + ` за ${ev.minutes} мин`;
+      } else {
+        s = `DONE: ${fmt(ev.total)} треков, ${ev.playlists} плейлистов, ` +
+            `ошибок: ${(ev.errors || []).length}`;
+      }
+      break;
+    case 'job_finished': s = `job ${ev.kind} finished: ${ev.status}` +
+                            (ev.error ? ` — ${ev.error}` : ''); break;
+    default: s = JSON.stringify(ev);
+  }
+  logs.push(s); if (logs.length > 500) logs.shift();
+  const el = $('log');
+  el.textContent = logs.join('\n');
+  el.scrollTop = el.scrollHeight;
+}
+
+// ---------- actions ----------
+
+function resetProgress() {
+  $('pcnt').textContent = '';
+  $('pct').textContent = '';
+  $('pfill').style.width = '0%';
+  $('counters').textContent = '';
+  $('curtrack').textContent = '';
+  $('elapsed').textContent = '';
+}
+
+async function startJob(path, body) {
+  const r = await api(path, {method:'POST', headers:{'Content-Type':'application/json'},
+                             body: JSON.stringify(body || {})});
+  if (!r.ok) { alert(r.error || r.msg); return; }
+  logs = []; $('log').textContent = '';
+  resetProgress();
+  connectES();
+  refresh();
+}
+
+const doExtract = () => {
+  urlTouched = true;
+  startJob('/api/extract', {urls: $('urls').value.split('\n').map(s => s.trim()).filter(Boolean)});
+};
+
+function doDownload() {
+  const names = [...selected];
+  if (!names.length) { alert('не выбран ни один плейлист'); return; }
+  startJob('/api/download', {playlists: names,
+                             workers: +$('inWorkers').value || null,
+                             limit: +$('inLimit').value || null,
+                             cookies: $('inCookies').value || null});
+}
+
+async function doStop() { await api('/api/download/stop', {method:'POST'}); refresh(); }
+const doRetry = () => startJob('/api/retry');
+
+async function doRebuild() {
+  const r = await api('/api/library/rebuild-m3u', {method:'POST'});
+  $('sumnote').textContent = r.ok
+    ? `m3u пересобраны: ${fmt(Object.values(r.m3u).reduce((a, b) => a + b, 0))} записей`
+    : (r.error || 'ошибка');
+}
+
+async function saveSettings() {
+  const r = await api('/api/settings', {method:'PUT',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({workers: +$('inWorkers').value || 4,
+                          limit: +$('inLimit').value || 0,
+                          cookies: $('inCookies').value})});
+  $('sumnote').textContent = r.ok ? 'настройки сохранены' : (r.detail || 'ошибка');
+}
+
+async function probeSpotify() {
+  $('probespot').textContent = '…';
+  const r = await api('/api/probe/spotify', {method:'POST'});
+  $('probespot').innerHTML = r.ok
+    ? `<span style="color:var(--ok)">✅ доступен${r.ip ? ' · IP ' + r.ip.countryCode : ''}</span>`
+    : `<span style="color:var(--err)">⛔ ${r.error ? r.error.slice(0, 60) : 'RU-блок (appServerConfig нет)'}` +
+      `${r.ip ? ' · IP ' + r.ip.countryCode : ''}</span>`;
+}
+
+async function probeYoutube() {
+  $('probeyt').textContent = '…';
+  const r = await api('/api/probe/youtube', {method:'POST'});
+  $('probeyt').innerHTML = r.bot_check === 'ok'
+    ? `<span style="color:var(--ok)">✅ YouTube ok (${esc(r.video ? r.video.title : '')})</span>`
+    : `<span style="color:var(--err)">⛔ ${esc((r.error || 'bot-check').slice(0, 80))}</span>`;
+}
+
+// ---------- cookies ----------
+
+function pickCookie() { $('cookiefile').click(); }
+function quickFirefox() { $('inCookies').value = 'firefox'; saveSettings(); }
+$('cookiefile').onchange = e => { if (e.target.files[0]) uploadCookie(e.target.files[0]); };
+const zone = $('cookiezone');
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+zone.addEventListener('drop', e => {
+  e.preventDefault(); zone.classList.remove('drag');
+  const f = e.dataTransfer.files[0];
+  if (f) uploadCookie(f);
+});
+async function uploadCookie(f) {
+  const content = await f.text();
+  const r = await api('/api/cookies', {method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({content})});
+  $('inCookies').value = r.ok ? r.path : f.name;
+  $('sumnote').textContent = r.ok
+    ? `cookies.txt сохранён (${fmt(r.bytes)} байт), настройки обновлены`
+    : 'ошибка загрузки cookies';
+  refresh();
+}
+
+// ---------- toggles ----------
+
+function toggleMiss() {
+  const el = $('misslist');
+  el.style.display = el.style.display === 'none' ? '' : 'none';
+}
+async function toggleErr() {
+  const el = $('errlog');
+  if (el.style.display !== 'none') { el.style.display = 'none'; return; }
+  const r = await api('/api/logs?tail=200');
+  el.textContent = r.total ? r.lines.join('\n') : '(пусто)';
+  el.style.display = '';
+}
+
+$('urls').addEventListener('input', () => { urlTouched = true; updateUrlCount(); });
+
+connectES();
+refresh();
+</script>
+</body>
+</html>
