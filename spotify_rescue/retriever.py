@@ -77,6 +77,9 @@ def retry_missing(cfg, tracks, on_event=None, stop_event=None):
                 vid = r.get('videoId')
                 if not vid:
                     continue
+                dur = r.get('duration_seconds') or 0
+                if dur and dur > 900:
+                    continue              # микс/подборка — не трек
                 rt = norm(r.get('title'))
                 if rt == nt or (len(nt) > 4 and (nt in rt or rt in nt)):
                     outcome = _dl(cfg, vid, row, dest)

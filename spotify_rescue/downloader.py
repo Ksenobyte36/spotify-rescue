@@ -19,10 +19,16 @@ from ytmusicapi import YTMusic
 from .common import canonical_stems, cookie_args, emit, is_present, norm, track_key
 from .library import rebuild_m3u_all
 
+# Кап длительности результата поиска: треки < 10 мин, 15 мин — с запасом.
+# Иначе в fallback/подстроку пролезают часовые миксы и подборки (DXRKS -
+# Tokyo Night: 147 MB вместо ~8 MB — 64-минутный микс).
+MAX_TRACK_SEC = 900
+
 
 def find_video(yt, query, title, artists):
     """Поиск в YTM songs: первый result с совпадением нормализованных
-    title+artist; иначе первый videoId (fallback)."""
+    title+artist; иначе первый результат не длиннее MAX_TRACK_SEC (fallback).
+    Слепой fallback (первый videoId Regardless) качал миксы — фикс."""
     res = yt.search(query, filter='songs', limit=5)
     nt = norm(title)
     na = norm(artists[0]) if artists else ''
@@ -31,6 +37,9 @@ def find_video(yt, query, title, artists):
         vid = r.get('videoId')
         if not vid:
             continue
+        dur = r.get('duration_seconds') or 0
+        if dur and dur > MAX_TRACK_SEC:
+            continue                      # микс/подборка — не трек
         if fallback is None:
             fallback = vid
         rt = norm(r.get('title'))
