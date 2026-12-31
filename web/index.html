@@ -192,6 +192,14 @@
     </div>
     <div id="misslist"></div>
     <div id="errlog"></div>
+    <div class="card" id="synccard" style="display:none;max-width:560px;margin-top:14px">
+      <div class="cbody">
+        <b id="synctitle">Копирование</b>
+        <div class="cmeta"><span id="syncfiles"></span><span id="syncpct"></span></div>
+        <div class="cbar"><i id="syncfill" style="width:0%"></i></div>
+        <div class="cmeta"><span id="syncstats"></span></div>
+      </div>
+    </div>
     <div class="row" style="margin-top:14px">
       <b style="font-size:13px">Копировать библиотеку</b>
       <input type="text" id="syncTarget" style="flex:1" placeholder="D:\Music или Этот компьютер\OnePlus 13R\Внутренняя память\Music\music">
@@ -263,6 +271,39 @@ function renderProgress(st) {
   $('counters').textContent = txt;
   $('pct').textContent = total ? Math.round(n / total * 100) + '%' : '';
   $('pfill').style.width = (total ? n / total * 100 : 0) + '%';
+  if ($('synccard').style.display !== 'none') updateSyncCard(st);
+}
+
+function updateSyncCard(st) {
+  const total = st.total || 0, n = st.n || 0;
+  $('syncfiles').textContent = total ? `${fmt(n)}/${fmt(total)} файлов` : '';
+  const pct = total ? Math.round(n / total * 100) : 0;
+  $('syncpct').textContent = total ? pct + '%' : '';
+  $('syncfill').style.width = pct + '%';
+  $('syncstats').textContent =
+    `скопировано ${fmt(st.ok || 0)} · пропущено ${fmt(st.skip || 0)}` +
+    (st.bytes !== undefined ? ` · ${(st.bytes / 1e9).toFixed(2)} GB` : '');
+}
+
+function renderSync(job) {
+  const card = $('synccard');
+  $('syncfill').style.background = '';
+  if (!job || job.kind !== 'sync') { card.style.display = 'none'; return; }
+  card.style.display = '';
+  $('synctitle').textContent = `Копирование → ${S.config.sync_target || ''}`;
+  updateSyncCard(job.stats || {});
+  if (job.result) {
+    const r = job.result;
+    $('syncfiles').textContent = `${r.mode}: готово`;
+    $('syncpct').textContent = '100%';
+    $('syncfill').style.width = '100%';
+    $('syncstats').textContent = `скопировано ${fmt(r.copied)} · пропущено ` +
+      `${fmt(r.skipped)} · ${(r.bytes / 1e9).toFixed(1)} GB за ${r.seconds} с`;
+  } else if (job.status === 'error') {
+    $('syncfill').style.background = 'var(--err)';
+    $('syncpct').textContent = '';
+    $('syncstats').textContent = String(job.error || 'ошибка').slice(0, 90);
+  }
 }
 
 function startTimer() {
@@ -398,6 +439,7 @@ function renderStep3() {
     $('syncnote').textContent = `${r.mode}: скопировано ${fmt(r.copied)}, ` +
       `пропущено ${fmt(r.skipped)}, ${(r.bytes / 1e9).toFixed(1)} GB за ${r.seconds} с`;
   }
+  renderSync(dl.job);
 }
 
 // ---------- SSE ----------

@@ -85,7 +85,8 @@ class JobRunner:
             t = ev['type']
             if t == 'progress':
                 self.job['stats'] = {k: ev[k] for k in
-                                     ('n', 'ok', 'skip', 'err', 'stopped', 'total')
+                                     ('n', 'ok', 'skip', 'err', 'stopped',
+                                      'total', 'bytes')
                                      if k in ev}
             elif t == 'missing':
                 self.job['stats'] = {'missing': ev['count']}

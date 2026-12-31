@@ -64,10 +64,12 @@ def sync_fs(src_dir, target, on_event=None, stop_event=None):
         shutil.copy2(f, target / f.name)
         copied += 1
         nbytes += f.stat().st_size
+        emit(on_event, {'type': 'track', 'playlist': 'sync', 'query': f.name,
+                        'state': 'ok'})
         if i % 5 == 0 or i == total:
             emit(on_event, {'type': 'progress', 'n': i, 'total': total,
                             'ok': copied, 'skip': skipped, 'err': 0,
-                            'stopped': 0})
+                            'stopped': 0, 'bytes': nbytes})
     return {'mode': 'fs', 'target': str(target), 'total': total,
             'copied': copied, 'skipped': skipped, 'bytes': nbytes,
             'seconds': round(time.time() - t0, 1)}
@@ -120,8 +122,19 @@ def _walk_mtp(shell, parts):
 
 
 def sync_mtp(src_dir, shell_path, on_event=None, stop_event=None):
-    """Копирование на MTP-устройство через Shell COM."""
+    """Копирование на MTP-устройство через Shell COM.
+
+    Критично: shell copy-движок на MTP message-driven — без
+    PumpWaitingMessages CopyHere висит вечно (проверено: 0 arrivals за 30 сек,
+    с pump'ом — файл приезжает)."""
+    import pythoncom
     import win32com.client  # noqa: опциональная зависимость (MTP-режим)
+
+    def _pump(seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            pythoncom.PumpWaitingMessages()
+            time.sleep(0.05)
 
     parts = [p for p in shell_path.replace('/', '\\').split('\\') if p]
     if _norm_part(parts[0]) in _DESKTOP_PARTS:
@@ -133,32 +146,57 @@ def sync_mtp(src_dir, shell_path, on_event=None, stop_event=None):
     dest = _walk_mtp(shell, parts)
 
     existing = set()
-    for it in dest.Items():
+    items = dest.Items()
+    for it in items:
         existing.add(it.Name)
+    base_count = items.Count
     todo, skipped = _plan_mtp(src_dir, existing)
     total = len(todo)
-    copied = nbytes = 0
+    queued = nbytes = 0
     t0 = time.time()
-    for i, f in enumerate(todo, 1):
+
+    # CopyHere — FolderItem'ом (ParseName в namespace источника), как в
+    # Explorer: строковый путь молча не срабатывает на MTP-цели.
+    src_ns = shell.NameSpace(str(Path(src_dir).resolve()))
+
+    # Фаза 1: неглубокая очередь — ждём arrivals каждого файла перед
+    # следующим CopyHere. Rapid-fire ломает FOF_SILENT: при занятой очереди
+    # shell'а на каждую операцию вылезает progress-окно (проверено:
+    # 30 rapid → 30 окон; 1 в тишине → 0). Очередь глубиной 1 → окон нет,
+    # плюс прогресс становится честным per-file.
+    for f in todo:
         if stop_event is not None and stop_event.is_set():
             break
-        # 0x14 = без диалога прогресса (4) + подтверждение перезаписи (16)
-        dest.CopyHere(str(f), 0x14)
-        # ждём появления на цели (CopyHere асинхронный)
-        deadline = time.time() + 60
-        while time.time() < deadline:
-            names = {it.Name for it in dest.Items()}
-            if f.name in names:
-                break
-            time.sleep(0.25)
-        copied += 1
+        src_item = src_ns.ParseName(f.name)
+        if src_item is None:
+            continue
+        dest.CopyHere(src_item, 0x14)
+        if f.suffix != '.m3u':
+            # ждём arrivals файла (Count +1), cap 15 сек
+            prev = dest.Items().Count
+            t_end = time.time() + 15
+            while time.time() < t_end:
+                _pump(0.2)
+                if dest.Items().Count > prev:
+                    break
+        queued += 1
         nbytes += f.stat().st_size
-        if i % 5 == 0 or i == total:
-            emit(on_event, {'type': 'progress', 'n': i, 'total': total,
-                            'ok': copied, 'skip': skipped, 'err': 0,
-                            'stopped': 0})
+        emit(on_event, {'type': 'track', 'playlist': 'sync', 'query': f.name,
+                        'state': 'ok'})
+        emit(on_event, {'type': 'progress', 'n': queued, 'total': total,
+                        'ok': queued, 'skip': skipped, 'err': 0,
+                        'stopped': 0, 'bytes': nbytes})
+
+    # Верификация по именам (страховка на случай 15-сек таймаутов).
+    names_now = {it.Name for it in dest.Items()}
+    missing = [f.name for f in todo if f.name not in names_now]
+    arrived = len(todo) - len(missing)
+    emit(on_event, {'type': 'progress', 'n': arrived, 'total': total,
+                    'ok': arrived, 'skip': skipped, 'err': 0,
+                    'stopped': 0, 'bytes': nbytes})
     return {'mode': 'mtp', 'target': shell_path, 'total': total,
-            'copied': copied, 'skipped': skipped, 'bytes': nbytes,
+            'copied': queued, 'arrived': arrived, 'skipped': skipped,
+            'bytes': nbytes, 'missing': missing[:20],
             'seconds': round(time.time() - t0, 1)}
 
 

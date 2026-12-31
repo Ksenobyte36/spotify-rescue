@@ -299,3 +299,19 @@ Netscape-формат, счётчик кук, наличие LOGIN_INFO/SAPISID 
   - Тесты: юнит delta (skip/re-copy/m3u-перезапись), `_is_fs_like` ×5,
     MTP error path через API, живой dry-walk: OnePlus 13R подключён,
     2438 файлов на телефоне, delta = 393 файла / 3.5 GB (догнать 09–16).
+  - **MTP-бои (живой телефон, 2807 mp3 + 16 m3u ≈ 3.5 GB)**:
+    - shell copy-движок **message-driven** → без `PumpWaitingMessages`
+      CopyHere висит вечно (0 arrivals за 30 сек; с pump'ом файл приезжает);
+    - CopyHere **строковым путём молча не срабатывает** на MTP-цели →
+      FolderItem через ParseName в namespace источника;
+    - **rapid-fire CopyHere ломает FOF_SILENT**: 30 rapid → 30 progress-окон,
+      осиротевших («закройся» = сообщение в apartment'е вызывающего
+      потока; 263 окна висели на сервере). Фикс — **неглубокая очередь**:
+      wait arrivals каждого файла (cap 15 сек), m3u-перезаписи без ожидания;
+    - Count-based arrivals врут при перезаписи (m3u уже на месте → Count
+      не растёт → вечное ожидание) → **верификация по ИМЕНАМ** + missing
+      в result; прогресс теперь честный per-file;
+    - `py-spy dump` — диагностика «дедлок vs жив»: поток idle в _pump →
+      не дедлок; git-bash `kill` капризничает → `taskkill /F` по pid из
+      `Get-NetTCPConnection -LocalPort 8765`;
+    - итог: sync на уже синхронный телефон = 1 сек, 0 окон, missing [].
