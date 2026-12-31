@@ -98,6 +98,29 @@ def _plan_mtp(src_dir, existing_names):
     return todo, skipped
 
 
+def _mtp_delete(folder, name):
+    """Удалить элемент на MTP через Verbs: FolderItem.Delete не резолвится
+    через dynamic dispatch, а «&Удалить»-verb работает. Нужно чтобы
+    перезапись m3u не вызывала диалог «заменить файл?» — FOF_NOCONFIRMATION
+    на MTP-цели его не гасит (окошки полезли при живом прогоне)."""
+    it = folder.ParseName(name)
+    if it is None:
+        return False
+    for v in it.Verbs():
+        try:
+            n = v.Name
+        except Exception:
+            continue
+        if 'далить' in n or 'elete' in n:
+            v.DoIt()
+            for _ in range(20):
+                time.sleep(0.25)
+                if folder.ParseName(name) is None:
+                    return True
+            return folder.ParseName(name) is None
+    return False
+
+
 def _walk_mtp(shell, parts):
     """Этот компьютер → устройство → … → целевая папка (Folder COM).
     Префикс «Этот компьютер» срезается здесь — это контейнер, а не элемент."""
@@ -170,8 +193,18 @@ def sync_mtp(src_dir, shell_path, on_event=None, stop_event=None):
         src_item = src_ns.ParseName(f.name)
         if src_item is None:
             continue
-        dest.CopyHere(src_item, 0x14)
-        if f.suffix != '.m3u':
+        if f.suffix == '.m3u':
+            # Перезапись без диалога «заменить файл?»: сначала удаляем целевой
+            # (FOF_NOCONFIRMATION на MTP не гасит вопрос), копия = новый файл.
+            _mtp_delete(dest, f.name)
+            dest.CopyHere(src_item, 0x14)
+            t_end = time.time() + 10
+            while time.time() < t_end:
+                _pump(0.2)
+                if dest.ParseName(f.name) is not None:
+                    break
+        else:
+            dest.CopyHere(src_item, 0x14)
             # ждём arrivals файла (Count +1), cap 15 сек
             prev = dest.Items().Count
             t_end = time.time() + 15
