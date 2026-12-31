@@ -192,6 +192,15 @@
     </div>
     <div id="misslist"></div>
     <div id="errlog"></div>
+    <div class="row" style="margin-top:14px">
+      <b style="font-size:13px">Копировать библиотеку</b>
+      <input type="text" id="syncTarget" style="flex:1" placeholder="D:\Music или Этот компьютер\OnePlus 13R\Внутренняя память\Music\music">
+      <button onclick="doSync()">Копировать</button>
+      <span id="syncnote" class="hint" style="margin:0"></span>
+    </div>
+    <div class="hint">Δ-копия на телефон/диск/шару: mp3 с тем же именем и размером пропускаются,
+      m3u перезаписываются. Shell-путь «Этот компьютер\…» → MTP (нужен pywin32).
+      Прогресс — в хедере, стоп — кнопкой в шаге 2.</div>
   </section>
 
 </main>
@@ -246,7 +255,7 @@ function renderHeader() {
 }
 
 function renderProgress(st) {
-  const total = S.summary ? S.summary.rows : 0;
+  const total = st.total || (S.summary ? S.summary.rows : 0);
   const n = st.n || 0;
   const txt = `[${fmt(n)}/${fmt(total)}] ok=${st.ok} skip=${st.skip} err=${st.err}` +
               (st.stopped ? ` stopped=${st.stopped}` : '');
@@ -380,6 +389,15 @@ function renderStep3() {
   $('btnRetry').disabled = running || !sm || !sm.missing;
   $('step3').classList.toggle('current',
     S.extraction.done && dl.files && sm && !sm.missing);
+  // prefill цели копирования + последний результат sync
+  if (!$('syncTarget').value && S.config.sync_target)
+    $('syncTarget').value = S.config.sync_target;
+  const sj = dl.job && dl.job.kind === 'sync' ? dl.job : null;
+  if (sj && sj.result) {
+    const r = sj.result;
+    $('syncnote').textContent = `${r.mode}: скопировано ${fmt(r.copied)}, ` +
+      `пропущено ${fmt(r.skipped)}, ${(r.bytes / 1e9).toFixed(1)} GB за ${r.seconds} с`;
+  }
 }
 
 // ---------- SSE ----------
@@ -476,6 +494,12 @@ function doDownload() {
 
 async function doStop() { await api('/api/download/stop', {method:'POST'}); refresh(); }
 const doRetry = () => startJob('/api/retry');
+
+function doSync() {
+  const t = $('syncTarget').value.trim();
+  if (!t) { alert('укажи целевой путь'); return; }
+  startJob('/api/sync', {target: t});
+}
 
 async function doRebuild() {
   const r = await api('/api/library/rebuild-m3u', {method:'POST'});

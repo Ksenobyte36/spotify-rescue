@@ -28,6 +28,7 @@ from .downloader import download_all
 from .extractor import extract_playlists
 from .library import library_summary, missing_rows, rebuild_m3u_all
 from .retriever import retry_missing
+from .sync_lib import sync_library
 
 DEFAULT_PORT = 8765
 UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
@@ -83,7 +84,9 @@ class JobRunner:
                 return
             t = ev['type']
             if t == 'progress':
-                self.job['stats'] = {k: ev[k] for k in ('n', 'ok', 'skip', 'err', 'stopped')}
+                self.job['stats'] = {k: ev[k] for k in
+                                     ('n', 'ok', 'skip', 'err', 'stopped', 'total')
+                                     if k in ev}
             elif t == 'missing':
                 self.job['stats'] = {'missing': ev['count']}
             elif t == 'done' and self.job['kind'] == 'extract':
@@ -164,6 +167,10 @@ class CookiesBody(BaseModel):
     content: str = ''
 
 
+class SyncBody(BaseModel):
+    target: str = ''
+
+
 class SettingsBody(BaseModel):
     music_dir: str | None = None
     workers: int | None = None
@@ -183,6 +190,19 @@ def create_app(base_dir=None):
     def reload_cfg():
         nonlocal cfg
         cfg = load_config(base_dir)
+
+    def _save_sync_target(target):
+        """Цель копирования запоминается в config.json (sync_target)."""
+        f = base_dir / 'config.json'
+        data = {}
+        if f.exists():
+            try:
+                data = json.loads(f.read_text(encoding='utf-8'))
+            except Exception:
+                data = {}
+        data['sync_target'] = target
+        f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        reload_cfg()
 
     def load_tracks():
         if cfg.tracks_file.exists():
@@ -241,6 +261,7 @@ def create_app(base_dir=None):
                 'deno': cfg.deno,
                 'ffmpeg_ok': _exe_ok(cfg.ffmpeg),
                 'deno_ok': _exe_ok(cfg.deno),
+                'sync_target': cfg.sync_target,
             },
             'extraction': {
                 'done': tf.exists(),
@@ -317,6 +338,28 @@ def create_app(base_dir=None):
             return res
 
         ok, msg = runner.start('retry', _retry_job)
+        return {'ok': ok, 'msg': msg}
+
+    @app.post('/api/sync')
+    def api_sync(body: SyncBody):
+        """Δ-копия music/ на целевое расположение (fs-путь или MTP shell-путь).
+        Цель запоминается в config.json (sync_target)."""
+        target = (body.target or cfg.sync_target).strip()
+        if not target:
+            return JSONResponse({'ok': False, 'error': 'не задан целевой путь'},
+                                status_code=400)
+        tracks = load_tracks()
+        if not tracks:
+            return JSONResponse({'ok': False, 'error': 'tracks_all.json пуст'},
+                                status_code=400)
+
+        def _sync_job(ev, stop):
+            res = sync_library(cfg, target, on_event=ev, stop_event=stop)
+            return res
+
+        ok, msg = runner.start('sync', _sync_job)
+        if ok:
+            _save_sync_target(target)
         return {'ok': ok, 'msg': msg}
 
     @app.post('/api/library/rebuild-m3u')

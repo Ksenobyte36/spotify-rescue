@@ -269,4 +269,33 @@ Netscape-формат, счётчик кук, наличие LOGIN_INFO/SAPISID 
   - Проверено curl'ом: state-статистика плейлистов (02: 838→832→832 и т.д.),
     cookies-upload (73 байта → config), 273 progress на all-skip, выбор
     плейлиста (`["09 RoboQuest"]` → skip=29).
-- **Фаза 3** — упаковка: синк kit с пакетом, run.bat/venv-launcher, README.
+- **Фаза 3 ✅** (2026-06-30) — подготовка к публикации:
+  - `README.md`: как работает (диаграмма), требования (Python, ffmpeg+deno
+    winget), установка/запуск, три шага с VPN-гайдами, cookies (браузер vs
+    cookies.txt), CLI-обёртки, структура библиотеки, дедуп, грабли (боевые),
+    структура репозитория, флоу для друга/второй машины;
+  - `.gitignore`: music/, tracks_all.json, jobs.json, queries_*.txt,
+    errors_all.log, cookies.txt, config.json, playlists.txt, friend-kit/,
+    *.zip, restructure/strip_album, __pycache__, логи/бэкапы/ОС;
+  - `requirements.txt` (>=пины), `config.example.json`, `playlists.example.txt`;
+  - `git init -b main` → коммит `6b910c6` (19 файлов, 2225 insertions);
+    проверки: music/tracks_all/config/playlists/queries не в индексе.
+  - `friend-kit/` и zip остаются на диске (портативный кит) но не едут в репо —
+    clone + README их заменяют. run.bat/venv не сделаны намеренно: `py app.py`
+    + requirements покрывают оба сценария.
+- **Фаза 4 ✅** (2026-06-30) — Δ-копия библиотеки (sync на телефон/диск/шару):
+  - `spotify_rescue/sync_lib.py`: fs-режим (диск/шара, shutil, дельта по
+    имени+размеру) и MTP-режим (Shell COM через pywin32; **MTP не отдаёт
+    размеры** — дельта по имени); m3u всегда перезаписываются;
+  - `_walk_mtp`: «Этот компьютер» — контейнер (срезается), дальше устройство
+    → папки. Два бага пойманы на живом телефоне: опечатка в `_DESKTOP_PARTS`
+    («этомткомпьютер» вместо «этоткомпьютер») и strip жил в `sync_mtp`
+    вместо `_walk_mtp`;
+  - `POST /api/sync {target}` (job kind `sync`), цель запоминается в
+    `config.sync_target`, прогресс — стандартные progress-события (добавлен
+    `total` в stats джобы); стоп — общая кнопка;
+  - UI: секция «Копировать библиотеку» в шаге 3, prefill цели из config,
+    заметка последнего результата (mode/copied/skipped/GB/сек);
+  - Тесты: юнит delta (skip/re-copy/m3u-перезапись), `_is_fs_like` ×5,
+    MTP error path через API, живой dry-walk: OnePlus 13R подключён,
+    2438 файлов на телефоне, delta = 393 файла / 3.5 GB (догнать 09–16).

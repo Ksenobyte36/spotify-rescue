@@ -44,6 +44,7 @@ class Config:
     limit: int = 0
     ffmpeg: str = 'ffmpeg'
     deno: str = 'deno'
+    sync_target: str = ''
 
     @property
     def deno_dir(self):
@@ -83,6 +84,7 @@ def load_config(base_dir=None, **overrides):
         limit=int(data.get('limit', 0)),
         ffmpeg=ffmpeg,
         deno=deno,
+        sync_target=data.get('sync_target', ''),
     )
     os.environ['PATH'] = os.pathsep.join(
         [cfg.deno_dir, str(Path(cfg.ffmpeg).parent), os.environ['PATH']])
