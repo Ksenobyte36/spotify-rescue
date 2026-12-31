@@ -363,6 +363,41 @@ def create_app(base_dir=None):
             _save_sync_target(target)
         return {'ok': ok, 'msg': msg}
 
+    @app.post('/api/sync/show-m3u')
+    def api_sync_show_m3u():
+        """Открыть проводник в целевой папке с фильтром *.m3u — пользователь
+        сам удаляет старые плейлисты (Ctrl+A → Delete, одно подтверждение),
+        после чего sync копирует m3u как новые файлы, без вопросов замены."""
+        import time as _t
+        import win32com.client
+        from .sync_lib import _is_fs_like, _walk_mtp
+        target = (cfg.sync_target or '').strip()
+        if not target:
+            return JSONResponse({'ok': False, 'error': 'sync_target не задан'},
+                                status_code=400)
+        shell = win32com.client.Dispatch('Shell.Application')
+        if _is_fs_like(target):
+            from pathlib import Path
+            folder = shell.NameSpace(str(Path(target)))
+        else:
+            parts = [p.strip() for p in target.replace('/', '\\').split('\\') if p.strip()]
+            folder = _walk_mtp(shell, parts)
+        if folder is None:
+            return JSONResponse({'ok': False, 'error': f'папка не найдена: {target}'},
+                                status_code=400)
+        title = folder.Title
+        shell.Explore(folder)
+        _t.sleep(1.5)
+        for i in range(shell.Windows().Count):
+            w = shell.Windows().Item(i)
+            try:
+                if w.Document.Folder.Title == title:
+                    w.Document.FilterView('*.m3u')
+                    break
+            except Exception:
+                pass
+        return {'ok': True, 'target': target}
+
     @app.post('/api/library/rebuild-m3u')
     def api_rebuild():
         tracks = load_tracks()

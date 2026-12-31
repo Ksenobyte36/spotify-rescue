@@ -204,11 +204,14 @@
       <b style="font-size:13px">Копировать библиотеку</b>
       <input type="text" id="syncTarget" style="flex:1" placeholder="D:\Music или Этот компьютер\OnePlus 13R\Внутренняя память\Music\music">
       <button onclick="doSync()">Копировать</button>
+      <button onclick="doShowM3u()" title="Открыть проводник в целевой папке с фильтром *.m3u — удали там старые плейлисты (Ctrl+A → Delete), потом «Копировать»">Показать m3u</button>
       <span id="syncnote" class="hint" style="margin:0"></span>
     </div>
     <div class="hint">Δ-копия на телефон/диск/шару: mp3 с тем же именем и размером пропускаются,
       m3u перезаписываются. Shell-путь «Этот компьютер\…» → MTP (нужен pywin32).
-      Прогресс — в хедере, стоп — кнопкой в шаге 2.</div>
+      Прогресс — в хедере, стоп — кнопкой в шаге 2.
+      Перед копированием жми «Показать m3u» и удаляй старые плейлисты в проводнике —
+      тогда m3u доедут как новые файлы, без вопросов замены.</div>
   </section>
 
 </main>
@@ -541,6 +544,13 @@ function doSync() {
   const t = $('syncTarget').value.trim();
   if (!t) { alert('укажи целевой путь'); return; }
   startJob('/api/sync', {target: t});
+}
+
+async function doShowM3u() {
+  const r = await api('/api/sync/show-m3u', {method:'POST'});
+  $('syncnote').textContent = r.ok
+    ? 'проводник открыт с фильтром *.m3u — удали старые плейлисты'
+    : (r.error || 'ошибка');
 }
 
 async function doRebuild() {
