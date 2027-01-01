@@ -175,6 +175,19 @@ def _walk_mtp(shell, parts):
 
 
 def sync_mtp(src_dir, shell_path, on_event=None, stop_event=None, fixes=None):
+    """COM на потоке job'а: CoInitialize — иначе CO_E_NOTINITIALIZED на
+    Verbs()/DoIt() в _mtp_force_copy (поймано в живом прогоне trackFix→sync;
+    прежние CopyHere-прогоны проходили, потому что COM-вызовы на MTP
+    shell'а инициализировались лениво, а Verbs()/DoIt() — нет)."""
+    import pythoncom
+    pythoncom.CoInitialize()
+    try:
+        return _sync_mtp_inner(src_dir, shell_path, on_event, stop_event, fixes)
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def _sync_mtp_inner(src_dir, shell_path, on_event=None, stop_event=None, fixes=None):
     """Копирование на MTP-устройство через Shell COM.
 
     Критично: shell copy-движок на MTP message-driven — без
