@@ -25,14 +25,9 @@ from .library import rebuild_m3u_all
 MAX_TRACK_SEC = 900
 
 
-def find_video(yt, query, title, artists):
-    """Поиск в YTM songs: первый result с совпадением нормализованных
-    title+artist; иначе первый результат не длиннее MAX_TRACK_SEC (fallback).
-    Слепой fallback (первый videoId Regardless) качал миксы — фикс."""
-    res = yt.search(query, filter='songs', limit=5)
-    nt = norm(title)
-    na = norm(artists[0]) if artists else ''
-    fallback = None
+def _match_video(res, nt, na):
+    """Первый результат с точным матчем нормализованных title+artist.
+    None, если точного матча нет. Миксы (>MAX_TRACK_SEC) отсеиваются."""
     for r in res:
         vid = r.get('videoId')
         if not vid:
@@ -40,13 +35,51 @@ def find_video(yt, query, title, artists):
         dur = r.get('duration_seconds') or 0
         if dur and dur > MAX_TRACK_SEC:
             continue                      # микс/подборка — не трек
-        if fallback is None:
-            fallback = vid
         rt = norm(r.get('title'))
         ra = norm(((r.get('artists') or [{}])[0] or {}).get('name'))
         if rt == nt and (not na or ra == na or na in ra or ra in na):
             return vid
-    return fallback
+    return None
+
+
+def _first_track(res):
+    """Первый результат не длиннее MAX_TRACK_SEC (fallback)."""
+    for r in res:
+        vid = r.get('videoId')
+        if not vid:
+            continue
+        dur = r.get('duration_seconds') or 0
+        if dur and dur > MAX_TRACK_SEC:
+            continue
+        return vid
+    return None
+
+
+def find_video(yt, query, title, artists):
+    """Поиск YTM: songs → (если точного матча нет) videos → fallback.
+
+    Два фильтра, потому что оригинал иногда есть только в videos (Kenya Grace -
+    Strangers: в songs — каверы Kay/TommyMuzzic, в videos — сама Kenya Grace).
+    Слепой fallback (первый videoId Regardless) качал миксы — фикс капом."""
+    nt = norm(title)
+    na = norm(artists[0]) if artists else ''
+    try:
+        songs = yt.search(query, filter='songs', limit=8)
+    except Exception:
+        songs = []
+    hit = _match_video(songs, nt, na)
+    if hit:
+        return hit
+    # точного матча в songs нет — пробуем videos (там оригиналы)
+    try:
+        vids = yt.search(query, filter='videos', limit=8)
+    except Exception:
+        vids = []
+    hit = _match_video(vids, nt, na)
+    if hit:
+        return hit
+    # ни точного матча — fallback: первый трек из songs, иначе videos
+    return _first_track(songs) or _first_track(vids)
 
 
 def download_all(cfg, tracks, only=None, on_event=None, stop_event=None):
