@@ -31,3 +31,14 @@ Thumbs.db
 Desktop.ini
 .vscode/
 .idea/playlist_urls.json
+
+# охота на ведьм ( witch hunt артефакты)
+witch.log
+witch.err
+witch2.log
+witch2.err
+witch_hunt.py
+witch_hunt2.py
+flagged_witch.json
+witch_report.json
+witch2_report.json
