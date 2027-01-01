@@ -228,6 +228,18 @@ def create_app(base_dir=None):
             return []
         return [l.strip() for l in open(f, encoding='utf-8-sig') if l.strip()]
 
+    def playlist_urls():
+        """Sidecar key→url (пишется extract'ом): канонический источник ссылок —
+        merge-режим не терял бы плейлисты, которых нет в текущем playlists.txt."""
+        f = base_dir / 'playlist_urls.json'
+        if not f.exists():
+            return []
+        try:
+            data = json.loads(f.read_text(encoding='utf-8'))
+            return [data[k] for k in sorted(data)]
+        except Exception:
+            return []
+
     def playlist_stats(tracks):
         """Пер-плейлист: всего строк, уникальных треков, Present на диске."""
         stems = canonical_stems(tracks)
@@ -278,6 +290,7 @@ def create_app(base_dir=None):
                 'file_mtime': tf.stat().st_mtime if tf.exists() else None,
                 'playlists': playlist_stats(tracks),
                 'playlists_txt': playlists_txt(),
+                'playlist_urls': playlist_urls(),
             },
             'download': {
                 'job': runner.state(),

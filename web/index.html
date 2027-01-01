@@ -329,7 +329,11 @@ function renderStep1() {
   $('denobadge').textContent = S.config.deno_ok ? 'ok' : 'нет';
   $('denobadge').className = 'badge ' + (S.config.deno_ok ? 'ok' : 'err');
   $('musicdir').textContent = S.config.music_dir;
-  if (!urlTouched && !$('urls').value) $('urls').value = ex.playlists_txt.join('\n');
+  if (!urlTouched && !$('urls').value) {
+    const pref = (ex.playlist_urls && ex.playlist_urls.length)
+      ? ex.playlist_urls : ex.playlists_txt;
+    $('urls').value = pref.join('\n');
+  }
   updateUrlCount();
   $('step1').classList.toggle('current', !ex.done);
   $('btnExtract').disabled = S.download.job && S.download.job.status === 'running';

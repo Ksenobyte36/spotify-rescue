@@ -30,4 +30,4 @@ venv/
 Thumbs.db
 Desktop.ini
 .vscode/
-.idea/
+.idea/playlist_urls.json

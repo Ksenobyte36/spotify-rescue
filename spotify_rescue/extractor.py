@@ -36,6 +36,16 @@ def extract_playlists(urls, base_dir, on_event=None, stop_event=None, merge=True
     base_dir = Path(base_dir)
     existing = _load_existing(base_dir) if merge else {}
 
+    # sidecar key → url: merge-режим не терял бы ссылки на плейлисты,
+    # которых нет в текущем batchе (playlists.txt может быть короче)
+    urls_f = base_dir / 'playlist_urls.json'
+    urls_map = {}
+    if urls_f.exists():
+        try:
+            urls_map = json.loads(urls_f.read_text(encoding='utf-8'))
+        except Exception:
+            urls_map = {}
+
     # имя плейлиста (без префикса «NN ») → ключ; занятые индексы
     by_name = {}
     used = set()
@@ -99,6 +109,7 @@ def extract_playlists(urls, base_dir, on_event=None, stop_event=None, merge=True
             # то же имя → ключ на месте; новое → следующий свободный индекс
             key = by_name.get(name) or next_key(name)
             all_tracks[key] = uniq
+            urls_map[key] = url
             (base_dir / f'queries_{key[:2]}.txt').write_text(
                 '\n'.join(r['query'] for r in uniq), encoding='utf-8')
             n_ok += 1
@@ -111,6 +122,8 @@ def extract_playlists(urls, base_dir, on_event=None, stop_event=None, merge=True
     if all_tracks:
         (base_dir / 'tracks_all.json').write_text(
             json.dumps(all_tracks, ensure_ascii=False, indent=1), encoding='utf-8')
+        urls_f.write_text(json.dumps(urls_map, ensure_ascii=False, indent=1),
+                          encoding='utf-8')
     total = sum(len(v) for v in all_tracks.values())
     emit(on_event, {'type': 'done', 'total': total,
                     'playlists': len(all_tracks), 'errors': errors})
