@@ -262,8 +262,20 @@ def _sync_mtp_inner(src_dir, shell_path, on_event=None, stop_event=None, fixes=N
                         'stopped': 0, 'bytes': nbytes})
 
     # Верификация по именам (страховка на случай 15-сек таймаутов).
+    # MTP-enumeration отстаёт от CopyHere (элемент появляется в namespace до
+    # финализации записи; полная Items() может кэшироваться) — даём время на
+    # pump и перепроверяем точечно через ParseName, а не только полным
+    # снимком (иначе 15 GTAVI Radio_ Flash FM.m3u врул в missing, будучи
+    # на телефоне).
+    _pump(1.5)
     names_now = {it.Name for it in dest.Items()}
-    missing = [f.name for f in todo if f.name not in names_now]
+    missing = []
+    for f in todo:
+        if f.name in names_now:
+            continue
+        if dest.ParseName(f.name) is not None:   # точечная перепроверка
+            continue
+        missing.append(f.name)
     arrived = len(todo) - len(missing)
     emit(on_event, {'type': 'progress', 'n': arrived, 'total': total,
                     'ok': arrived, 'skip': skipped, 'err': 0,
