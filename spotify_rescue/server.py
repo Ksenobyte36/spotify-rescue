@@ -181,6 +181,15 @@ class SettingsBody(BaseModel):
     deno: str | None = None
 
 
+class TrackSearchBody(BaseModel):
+    key: list[str] = []
+
+
+class TrackFixBody(BaseModel):
+    key: list[str] = []
+    videoId: str = ''
+
+
 def create_app(base_dir=None):
     base_dir = Path(base_dir or Path(__file__).resolve().parent.parent)
     cfg = load_config(base_dir)
@@ -397,6 +406,147 @@ def create_app(base_dir=None):
             except Exception:
                 pass
         return {'ok': True, 'target': target}
+
+    # ---------- trackFix ----------
+
+    @app.get('/trackFix')
+    def trackfix_page():
+        return FileResponse(web_dir / 'trackfix.html')
+
+    @app.get('/music/{name}')
+    def music_file(name: str):
+        """mp3 для плеера trackFix; Range поддерживает Starlette'ом."""
+        safe = Path(name).name                 # guard от ../ и каталогов
+        p = cfg.music_dir / safe
+        if not p.exists() or p.suffix.lower() != '.mp3':
+            return JSONResponse({'error': 'not found'}, status_code=404)
+        return FileResponse(p, media_type='audio/mpeg')
+
+    @app.get('/api/tracks')
+    def api_tracks():
+        """Уникальные треки: файл, present, dur_file, dur_spotify, ⚠-флаг.
+        Длительности — из m3u (быстро) + mutagen-фолбэк."""
+        from mutagen.mp3 import MP3
+        tracks = load_tracks()
+        stems = canonical_stems(tracks)
+        durs = {}
+        for m3u in cfg.music_dir.glob('*.m3u'):
+            try:
+                for line in m3u.read_text(encoding='utf-8-sig').splitlines():
+                    if line.startswith('#EXTINF:'):
+                        head, _, stem = line[8:].partition(',')
+                        try:
+                            durs[stem.strip()] = int(head.strip())
+                        except ValueError:
+                            pass
+            except Exception:
+                pass
+
+        def dur_of(stem):
+            if stem in durs:
+                return durs[stem]
+            p = cfg.music_dir / (stem + '.mp3')
+            if p.exists():
+                try:
+                    return int(MP3(str(p)).info.length)
+                except Exception:
+                    return None
+            return None
+
+        seen = {}
+        for pl, rows in tracks.items():
+            for row in rows:
+                k = track_key(row)
+                if k in seen:
+                    if pl not in seen[k]['playlists']:
+                        seen[k]['playlists'].append(pl)
+                    continue
+                stem = stems[k]
+                dur_file = dur_of(stem)
+                dur_sp = row.get('duration')
+                dur_sp_sec = dur_sp / 1000 if dur_sp else None
+                flag = (dur_file is not None and dur_sp_sec is not None
+                        and abs(dur_file - dur_sp_sec) > 45)
+                seen[k] = {
+                    'key': k, 'query': row['query'], 'title': row['title'],
+                    'artists': row['artists'], 'playlists': [pl],
+                    'file': stem + '.mp3',
+                    'present': is_present(cfg.music_dir / (stem + '.mp3')),
+                    'dur_file': dur_file, 'dur_spotify': dur_sp_sec,
+                    'flag': flag,
+                }
+        out = sorted(seen.values(), key=lambda x: x['query'].lower())
+        return {'ok': True, 'total': len(out),
+                'flagged': sum(1 for x in out if x['flag']), 'tracks': out}
+
+    def _find_row(tracks, key):
+        kl = list(key)
+        for pl, rows in tracks.items():
+            for row in rows:
+                if list(track_key(row)) == kl:
+                    return pl, row
+        return None, None
+
+    @app.post('/api/tracks/search')
+    def api_tracks_search(body: TrackSearchBody):
+        """Живой поиск кандидатов для одного трека (variants, songs+videos)."""
+        from ytmusicapi import YTMusic
+        from .retriever import variants
+        tracks = load_tracks()
+        _, row = _find_row(tracks, body.key)
+        if row is None:
+            return JSONResponse({'ok': False, 'error': 'трек не найден'},
+                                status_code=404)
+        yt = YTMusic()
+        cands, seen_vid = [], set()
+        for q, f in variants(row):
+            try:
+                res = yt.search(q, filter=f, limit=8)
+            except Exception:
+                continue
+            for r in res:
+                vid = r.get('videoId')
+                if not vid or vid in seen_vid:
+                    continue
+                seen_vid.add(vid)
+                cands.append({'videoId': vid, 'title': r.get('title'),
+                              'artists': [a.get('name')
+                                          for a in (r.get('artists') or [])
+                                          if a.get('name')],
+                              'duration': r.get('duration_seconds')})
+            if len(cands) >= 24:
+                break
+        return {'ok': True, 'candidates': cands}
+
+    @app.post('/api/tracks/fix')
+    def api_tracks_fix(body: TrackFixBody):
+        """Перекачать один трек выбранным videoId: _dl (перезапись) +
+        fixes.json (force-copy на телефон, т.к. MTP-дельта по имени) +
+        rebuild m3u (длительность изменилась)."""
+        from .retriever import _dl
+        tracks = load_tracks()
+        pl, row = _find_row(tracks, body.key)
+        if row is None:
+            return JSONResponse({'ok': False, 'error': 'трек не найден'},
+                                status_code=404)
+        stem = canonical_stems(tracks)[track_key(row)]
+        dest = cfg.music_dir / (stem + '.mp3')
+        outcome = _dl(cfg, body.videoId, row, dest)
+        if outcome != 'ok':
+            return {'ok': False, 'outcome': outcome, 'stem': stem}
+        ff = base_dir / 'fixes.json'
+        fixes = []
+        if ff.exists():
+            try:
+                fixes = json.loads(ff.read_text(encoding='utf-8')).get('fixes', [])
+            except Exception:
+                fixes = []
+        if stem not in fixes:
+            fixes.append(stem)
+        ff.write_text(json.dumps({'fixes': fixes}, ensure_ascii=False, indent=1),
+                      encoding='utf-8')
+        rebuild_m3u_all(tracks, cfg.music_dir)
+        return {'ok': True, 'outcome': 'ok', 'stem': stem, 'playlist': pl}
 
     @app.post('/api/library/rebuild-m3u')
     def api_rebuild():

@@ -9,6 +9,7 @@
 и размером; m3u перезаписываются всегда (меняются при каждом прогоне).
 Прогресс — стандартные progress-события (n/total, ok=copied, skip).
 """
+import json
 import re
 import shutil
 import time
@@ -98,6 +99,58 @@ def _plan_mtp(src_dir, existing_names):
     return todo, skipped
 
 
+def _read_fixes(base_dir):
+    """fixes.json — stem'ы исправленных треков (trackFix): то же имя,
+    другое содержимое. MTP-дельта по имени такие пропускает → force-copy."""
+    ff = Path(base_dir) / 'fixes.json'
+    if not ff.exists():
+        return []
+    try:
+        return json.loads(ff.read_text(encoding='utf-8')).get('fixes', [])
+    except Exception:
+        return []
+
+
+def _clear_fixes(base_dir):
+    ff = Path(base_dir) / 'fixes.json'
+    try:
+        ff.write_text(json.dumps({'fixes': []}, ensure_ascii=False),
+                      encoding='utf-8')
+    except Exception:
+        pass
+
+
+def _mtp_force_copy(dest, src_ns, fixes, pump):
+    """Исправленные файлы: удалить старый на цели (Verbs — FolderItem.Delete
+    не резолвится) и скопировать заново. Диалог подтверждения удаления —
+    ручное действие (файлов мало, обычно 1–5)."""
+    for stem in fixes:
+        name = stem + '.mp3'
+        src_item = src_ns.ParseName(name)
+        if src_item is None:
+            continue
+        old = dest.ParseName(name)
+        if old is not None:
+            for v in old.Verbs():
+                try:
+                    n = v.Name
+                except Exception:
+                    continue
+                if 'далить' in n or 'elete' in n:
+                    v.DoIt()
+                    break
+            for _ in range(40):
+                pump(0.25)
+                if dest.ParseName(name) is None:
+                    break
+        dest.CopyHere(src_item, 0x14)
+        t_end = time.time() + 15
+        while time.time() < t_end:
+            pump(0.2)
+            if dest.ParseName(name) is not None:
+                break
+
+
 def _walk_mtp(shell, parts):
     """Этот компьютер → устройство → … → целевая папка (Folder COM).
     Префикс «Этот компьютер» срезается здесь — это контейнер, а не элемент."""
@@ -121,7 +174,7 @@ def _walk_mtp(shell, parts):
     return folder
 
 
-def sync_mtp(src_dir, shell_path, on_event=None, stop_event=None):
+def sync_mtp(src_dir, shell_path, on_event=None, stop_event=None, fixes=None):
     """Копирование на MTP-устройство через Shell COM.
 
     Критично: shell copy-движок на MTP message-driven — без
@@ -202,16 +255,32 @@ def sync_mtp(src_dir, shell_path, on_event=None, stop_event=None):
     emit(on_event, {'type': 'progress', 'n': arrived, 'total': total,
                     'ok': arrived, 'skip': skipped, 'err': 0,
                     'stopped': 0, 'bytes': nbytes})
+
+    # Исправленные треки (fixes.json): то же имя, другое содержимое —
+    # дельта по имени бы пропустила → delete + CopyHere заново.
+    n_fixed = 0
+    if fixes:
+        _mtp_force_copy(dest, src_ns, fixes, _pump)
+        n_fixed = len(fixes)
+
     return {'mode': 'mtp', 'target': shell_path, 'total': total,
             'copied': queued, 'arrived': arrived, 'skipped': skipped,
-            'bytes': nbytes, 'missing': missing[:20],
+            'bytes': nbytes, 'missing': missing[:20], 'fixed': n_fixed,
             'seconds': round(time.time() - t0, 1)}
 
 
 def sync_library(cfg, target, on_event=None, stop_event=None):
-    """Точка входа: fs или mtp по виду пути."""
+    """Точка входа: fs или mtp по виду пути. fixes.json (исправленные треки)
+    читается здесь: fs-дельта по размеру их и так поймает, MTP — форсирует."""
     if not target:
         raise ValueError('не задан целевой путь')
+    base_dir = Path(cfg.tracks_file).parent
+    fixes = _read_fixes(base_dir)
     if _is_fs_like(target):
-        return sync_fs(cfg.music_dir, target, on_event, stop_event)
-    return sync_mtp(cfg.music_dir, target, on_event, stop_event)
+        res = sync_fs(cfg.music_dir, target, on_event, stop_event)
+    else:
+        res = sync_mtp(cfg.music_dir, target, on_event, stop_event, fixes=fixes)
+    if fixes:
+        _clear_fixes(base_dir)
+        res['fixes_cleared'] = len(fixes)
+    return res

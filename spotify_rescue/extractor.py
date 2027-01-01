@@ -85,7 +85,10 @@ def extract_playlists(urls, base_dir, on_event=None, stop_event=None, merge=True
                                if a.get('profile', {}).get('name')]
                     tid = t.get('id') or (t.get('uri') or '').split(':')[-1]
                     q = f"{artists[0] if artists else '?'} - {title}"
-                    rows.append({'title': title, 'artists': artists, 'id': tid, 'query': q})
+                    td = t.get('trackDuration') or {}
+                    dur = td.get('totalMilliseconds') if isinstance(td, dict) else None
+                    rows.append({'title': title, 'artists': artists, 'id': tid,
+                                 'query': q, 'duration': dur})
             # дедуп внутри плейлиста по Spotify id, порядок сохраняется
             seen = set()
             uniq = []
